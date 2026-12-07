@@ -1,0 +1,12 @@
+---
+# Other roles in the same play can notify this by its listen name after
+# dropping files into /etc/grafana/provisioning or editing grafana.ini.
+#
+# There is no "reload grafana" handler: grafana-server.service ships without
+# ExecReload, so systemd refuses a reload job. Every change restarts.
+- name: Restart grafana
+  ansible.builtin.systemd:
+    name: grafana-server
+    state: restarted
+  when: grafana_service_state == 'started'
+  listen: restart grafana

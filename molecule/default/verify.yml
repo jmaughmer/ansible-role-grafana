@@ -1,0 +1,184 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Collect service state
+      ansible.builtin.service_facts:
+
+    - name: Assert grafana-server is running and enabled
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['grafana-server.service'].state == 'running'
+          - ansible_facts.services['grafana-server.service'].status == 'enabled'
+        fail_msg: >-
+          grafana-server is {{ ansible_facts.services['grafana-server.service'].state | default('missing') }}
+          / {{ ansible_facts.services['grafana-server.service'].status | default('?') }}
+
+    # Grafana's first start runs database migrations; give it a bounded wait
+    # before the first probe.
+    - name: Wait for the health endpoint
+      ansible.builtin.uri:
+        url: https://127.0.0.1:3000/api/health
+        validate_certs: false
+        status_code: 200
+      register: verify_health
+      until: verify_health.status == 200
+      retries: 30
+      delay: 2
+
+    # The self-signed CA must verify: this proves the chain, not just -k.
+    - name: The health endpoint answers over TLS the CA verifies
+      ansible.builtin.uri:
+        url: https://127.0.0.1:3000/api/health
+        ca_path: /etc/pki/grafana/ca.crt
+        return_content: true
+        status_code: 200
+      register: verify_ca_health
+
+    - name: Assert the health endpoint reports a healthy database
+      ansible.builtin.assert:
+        that: verify_ca_health.json.database == 'ok'
+        fail_msg: "{{ verify_ca_health.json | default(verify_ca_health) | to_nice_yaml }}"
+
+    - name: The API answers with the configured admin
+      ansible.builtin.uri:
+        url: https://127.0.0.1:3000/api/datasources
+        ca_path: /etc/pki/grafana/ca.crt
+        url_username: admin
+        url_password: molecule-admin-password
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: verify_datasources
+
+    - name: Assert the provisioned datasource answers through the API
+      ansible.builtin.assert:
+        that: verify_datasources.json | map(attribute='name') | list == ['prometheus']
+        fail_msg: "{{ verify_datasources.json | to_nice_yaml }}"
+
+    - name: Read grafana.ini
+      ansible.builtin.slurp:
+        src: /etc/grafana/grafana.ini
+      register: verify_ini
+
+    - name: Assert grafana.ini carries the configured knobs and the custom merge
+      ansible.builtin.assert:
+        that:
+          - "'protocol = https' in ini"
+          - "'http_port = 3000' in ini"
+          - "'cert_file = /etc/pki/grafana/server.crt' in ini"
+          - "'cert_key = /etc/pki/grafana/server.key' in ini"
+          - "'admin_user = admin' in ini"
+          - "'admin_password = molecule-admin-password' in ini"
+          - "'secret_key = molecule-secret-key' in ini"
+          - "'allow_sign_up = false' in ini"
+          - "'reporting_enabled = false' in ini"
+          # grafana_custom_ini: a merged known section, and an appended one.
+          - "'[log]' in ini"
+          - "'mode = console' in ini"
+          - "'allow_org_create = false' in ini"
+          - "'[auth.anonymous]' in ini"
+        fail_msg: "{{ ini }}"
+      vars:
+        ini: "{{ verify_ini.content | b64decode }}"
+
+    # Grafana reads its key as the grafana user: root:grafana 0640, not the
+    # 0600 root-only default.
+    - name: Read the key file ownership  # noqa: command-instead-of-module
+      ansible.builtin.command: stat -c '%U %G %a' /etc/pki/grafana/server.key
+      register: verify_key_stat
+      changed_when: false
+      failed_when: verify_key_stat.stdout != 'root grafana 640'
+
+    - name: The provisioning files exist
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: verify_files
+      loop:
+        - /etc/pki/grafana/server.crt
+        - /etc/pki/grafana/server.key
+        - /etc/pki/grafana/ca.crt
+        - /etc/grafana/provisioning/datasources/prometheus.yml
+        - /etc/grafana/provisioning/dashboards/molecule.yml
+        - /var/lib/grafana/dashboards/molecule-overview.json
+
+    - name: Assert the provisioning files exist
+      ansible.builtin.assert:
+        that: verify_files.results | rejectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Missing: {{ verify_files.results | rejectattr('stat.exists')
+                    | map(attribute='item') | join(', ') }}
+
+    - name: Read the provisioned datasource
+      ansible.builtin.slurp:
+        src: /etc/grafana/provisioning/datasources/prometheus.yml
+      register: verify_ds
+
+    - name: Assert the datasource file carries its fields
+      ansible.builtin.assert:
+        that:
+          - "'name: \"prometheus\"' in ds"
+          - "'type: \"prometheus\"' in ds"
+          - "'url: \"http://prometheus.example.test:9090\"' in ds"
+          - "'httpMethod: \"POST\"' in ds"
+        fail_msg: "{{ ds }}"
+      vars:
+        ds: "{{ verify_ds.content | b64decode }}"
+
+    - name: Assert the dashboard file is the provisioned JSON
+      ansible.builtin.slurp:
+        src: /var/lib/grafana/dashboards/molecule-overview.json
+      register: verify_dash
+
+    - name: Assert the dashboard JSON parses and carries its title
+      ansible.builtin.assert:
+        that:
+          - dashboard.title == 'Molecule Overview'
+          - dashboard.uid == 'molecule-overview'
+      vars:
+        dashboard: "{{ verify_dash.content | b64decode | from_json }}"
+
+    - name: Grafana listens on its port  # noqa: command-instead-of-module
+      ansible.builtin.command: ss -ltn
+      register: verify_ss
+      changed_when: false
+      failed_when: "':3000' not in verify_ss.stdout"
+
+    # The lab VMs exist to cover what containers could not: SELinux enforcing
+    # and the non-loopback path.
+    - name: Assert SELinux is enforcing
+      ansible.builtin.assert:
+        that: ansible_facts.selinux.mode == 'enforcing'
+        fail_msg: SELinux is not enforcing
+
+    # The lab cloud images may ship without firewalld running; assert under
+    # the same condition the role opens ports in.
+    - name: Check whether firewalld is running  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-active firewalld
+      register: verify_firewalld
+      changed_when: false
+      failed_when: false
+
+    - name: Check firewalld ports in public zone  # noqa: command-instead-of-module
+      ansible.builtin.command: firewall-cmd --zone=public --list-ports
+      register: verify_fw_ports
+      changed_when: false
+      when: (verify_firewalld.stdout | default('') | trim) == 'active'
+
+    - name: Assert the role opened the Grafana port in the public zone
+      ansible.builtin.assert:
+        that: "'3000/tcp' in verify_fw_ports.stdout.split()"
+        fail_msg: "public zone ports: {{ verify_fw_ports.stdout }}"
+      when: verify_fw_ports is not skipped
+
+    - name: Reach HTTPS on the non-loopback host IP  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -sS --fail --cacert /etc/pki/grafana/ca.crt
+        --resolve www.example.test:3000:{{ ansible_facts.default_ipv4.address }}
+        https://www.example.test:3000/api/health
+      register: verify_ext_health
+      changed_when: false
+      failed_when: >-
+        verify_ext_health.rc != 0
+        or '"database": "ok"' not in verify_ext_health.stdout

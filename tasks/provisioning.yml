@@ -1,0 +1,79 @@
+---
+# Removing an entry from any of the lists below keeps its file: Grafana
+# provisions what it finds, and a stale file is a deliberate choice until you
+# delete it.
+#
+# Everything below writes into package-managed paths (/etc/grafana,
+# /var/lib/grafana), so it is guarded by an installed-binary check: on a host
+# that has never been provisioned, a --check --diff run would otherwise report
+# creating files the RPM owns.
+- name: Check whether Grafana is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/grafana-server
+  register: __grafana_bin
+  check_mode: false
+
+- name: Create the provisioning directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0755"
+  loop:
+    - "{{ grafana_provisioning_dir }}"
+    - "{{ grafana_provisioning_dir }}/datasources"
+    - "{{ grafana_provisioning_dir }}/dashboards"
+  when: __grafana_bin.stat.exists | default(false)
+
+- name: Provision datasources
+  ansible.builtin.template:
+    src: datasource.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/datasources/{{ item.name }}.yml"
+    owner: root
+    group: grafana
+    mode: "0644"
+  loop: "{{ grafana_datasources }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: __grafana_bin.stat.exists | default(false)
+  notify: Restart grafana
+
+- name: Provision dashboard providers
+  ansible.builtin.template:
+    src: dashboard_provider.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/dashboards/{{ item.name }}.yml"
+    owner: root
+    group: grafana
+    mode: "0644"
+  loop: "{{ grafana_dashboard_providers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: __grafana_bin.stat.exists | default(false)
+  notify: Restart grafana
+
+- name: Create the dashboard directory
+  ansible.builtin.file:
+    path: "{{ grafana_dashboard_dir }}"
+    state: directory
+    owner: grafana
+    group: grafana
+    mode: "0755"
+  when:
+    - __grafana_bin.stat.exists | default(false)
+    - grafana_dashboards | length > 0
+
+- name: Provision dashboards
+  ansible.builtin.copy:
+    dest: "{{ grafana_dashboard_dir }}/{{ item.name }}.json"
+    content: "{{ item.content if item.content is string else (item.content | to_nice_json) }}"
+    owner: root
+    group: grafana
+    mode: "0644"
+  loop: "{{ grafana_dashboards }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - __grafana_bin.stat.exists | default(false)
+    - grafana_dashboards | length > 0
+  notify: Restart grafana

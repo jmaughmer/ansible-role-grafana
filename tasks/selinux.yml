@@ -1,0 +1,36 @@
+---
+# The Grafana RPM ships its own SELinux policy, so only extra booleans are
+# managed here. Gated like ansible-role-apache's SELinux block: the fact can
+# report "Missing selinux Python library" on a host that does run SELinux, so
+# install the bindings first and re-read the mode when the fact can't confirm.
+- name: Install SELinux management tools
+  ansible.builtin.dnf:
+    name:
+      - policycoreutils-python-utils
+      - python3-libselinux
+      - python3-policycoreutils
+    state: present
+  when:
+    - grafana_selinux_manage | bool
+    - ansible_facts['selinux']['status'] | default('unknown') != 'disabled'
+
+- name: Read the SELinux mode from the host
+  ansible.builtin.command: getenforce
+  register: __grafana_selinux_getenforce
+  changed_when: false
+  check_mode: false
+  when:
+    - grafana_selinux_manage | bool
+    - ansible_facts['selinux']['status'] | default('') != 'enabled'
+
+- name: Set SELinux booleans
+  ansible.posix.seboolean:
+    name: "{{ item.key }}"
+    state: "{{ item.value | bool }}"
+    persistent: true
+  loop: "{{ grafana_selinux_booleans | dict2items }}"
+  when:
+    - grafana_selinux_manage | bool
+    - >-
+      ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+      or (__grafana_selinux_getenforce.stdout | default('')) in ['Enforcing', 'Permissive']

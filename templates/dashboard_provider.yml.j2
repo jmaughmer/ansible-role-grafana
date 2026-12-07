@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+# Provisioned by ansible-role-grafana from grafana_dashboard_providers.
+{% set provider = {
+     'name': item.name,
+     'folder': item.name,
+     'type': 'file',
+     'disableDeletion': false,
+     'updateIntervalSeconds': 30,
+     'allowUiUpdates': true,
+     'options': {
+       'path': grafana_dashboard_dir,
+     },
+   } | combine(item, recursive=true) %}
+apiVersion: 1
+
+providers:
+  - name: {{ provider.name | to_json }}
+{% for key, value in (provider | dictsort) if key != 'name' %}
+{% if value is mapping %}
+    {{ key }}:
+{% for subkey, subvalue in value | dictsort %}
+      {{ subkey }}: {{ subvalue | to_json }}
+{% endfor %}
+{% else %}
+    {{ key }}: {{ value | to_json }}
+{% endif %}
+{% endfor %}

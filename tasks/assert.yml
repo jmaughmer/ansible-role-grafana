@@ -1,0 +1,142 @@
+---
+- name: Assert supported platform
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'RedHat'
+      - ansible_facts['distribution_major_version'] in __grafana_supported_major_versions
+    fail_msg: >-
+      This role supports RHEL-compatible systems 8, 9 and 10, not
+      {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+    quiet: true
+
+- name: Assert the certificate source
+  ansible.builtin.assert:
+    that: grafana_tls_source in ['selfsigned', 'provided', 'letsencrypt']
+    fail_msg: grafana_tls_source must be "selfsigned", "provided" or "letsencrypt".
+    quiet: true
+
+- name: Assert the pinned Grafana version
+  ansible.builtin.assert:
+    that:
+      - grafana_version | length == 0
+        or grafana_version is match('^[A-Za-z0-9][A-Za-z0-9._+~:-]*$')
+    fail_msg: >-
+      grafana_version must be empty (the repository's latest) or an RPM version
+      string like "11.6.1".
+    quiet: true
+
+- name: Assert the listener port
+  ansible.builtin.assert:
+    that:
+      - (grafana_http_port | string) is match('^[0-9]+$')
+      - 1 <= (grafana_http_port | int) <= 65535
+    fail_msg: grafana_http_port must be a TCP port between 1 and 65535.
+    quiet: true
+
+- name: Assert the custom ini sections
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - item.value.values() | select('mapping') | list | length == 0
+    fail_msg: >-
+      Every grafana_custom_ini section must be a mapping of scalars or lists
+      (section "{{ item.key }}") — ini sections do not nest.
+    quiet: true
+  loop: "{{ grafana_custom_ini | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# These run on the list as a whole, with filters, so that no result holds a key.
+- name: Assert the supplied certificates are listed
+  ansible.builtin.assert:
+    that: ssl_certificates | length > 0
+    fail_msg: >-
+      grafana_tls_source "provided" needs at least one entry in
+      ssl_certificates, each with name, certificate.content and key.content.
+    quiet: true
+  when: grafana_tls_source == 'provided'
+
+- name: Assert the supplied certificate entries
+  ansible.builtin.assert:
+    that:
+      - ssl_certificates | selectattr('certificate', 'undefined') | list | length == 0
+      - ssl_certificates | selectattr('certificate', 'none') | list | length == 0
+      - ssl_certificates | selectattr('key', 'undefined') | list | length == 0
+      - ssl_certificates | selectattr('key', 'none') | list | length == 0
+      - ssl_certificates | selectattr('certificate.content', 'undefined') | list | length == 0
+      - ssl_certificates | selectattr('key.content', 'undefined') | list | length == 0
+      - __grafana_ssl_certificate_names | reject('match', __grafana_file_name_pattern) | list | length == 0
+      - __grafana_ssl_certificate_names | unique | length == __grafana_ssl_certificate_names | length
+    fail_msg: >-
+      Every entry in ssl_certificates needs certificate.content, key.content
+      and a unique name that is safe as a file name (letters, digits, and
+      . _ - *; no slashes, spaces or "..").
+    quiet: true
+  when: grafana_tls_source == 'provided'
+
+- name: Assert the default certificate exists
+  ansible.builtin.assert:
+    that: __grafana_tls_default_certificate in __grafana_ssl_certificate_names
+    fail_msg: grafana_tls_default_certificate must be the name of an entry in ssl_certificates.
+    quiet: true
+  when: grafana_tls_source == 'provided'
+
+- name: Assert the Let's Encrypt settings
+  ansible.builtin.assert:
+    that:
+      - grafana_letsencrypt_terms_agreed | bool
+      - grafana_letsencrypt_email | length > 0
+      - grafana_letsencrypt_domains | length > 0
+      - grafana_letsencrypt_domains | select('search', '[*]') | list | length == 0
+      - grafana_letsencrypt_key_type in ['rsa', 'ecdsa']
+      - grafana_service_state == 'started'
+    fail_msg: >-
+      grafana_tls_source "letsencrypt" needs grafana_letsencrypt_terms_agreed
+      true (it accepts the CA's subscriber agreement for you),
+      grafana_letsencrypt_email, grafana_letsencrypt_domains with no wildcards
+      (the standalone challenge can't validate those),
+      grafana_letsencrypt_key_type "rsa" or "ecdsa", and grafana_service_state
+      "started", because the first run starts Grafana on a self-signed
+      certificate before certbot swaps it for the real one.
+    quiet: true
+  when: grafana_tls_source == 'letsencrypt'
+
+- name: Assert the datasources
+  ansible.builtin.assert:
+    that:
+      - grafana_datasources | select('mapping') | list | length == grafana_datasources | length
+      - grafana_datasources | selectattr('name', 'undefined') | list | length == 0
+      - grafana_datasources | map(attribute='name', default='') | list | unique | length == grafana_datasources | length
+      - grafana_datasources | map(attribute='name', default='') | reject('match', __grafana_file_name_pattern) | list | length == 0
+    fail_msg: >-
+      Every entry in grafana_datasources must be a mapping with a name that is
+      unique and safe as a file name, so it stays inside the datasources
+      provisioning directory (letters, digits, and . _ - *; no slashes, spaces
+      or "..").
+    quiet: true
+
+- name: Assert the dashboard providers
+  ansible.builtin.assert:
+    that:
+      - grafana_dashboard_providers | selectattr('name', 'undefined') | list | length == 0
+      - grafana_dashboard_providers | map(attribute='name', default='') | list | unique | length == grafana_dashboard_providers | length
+      - grafana_dashboard_providers | map(attribute='name', default='') | reject('match', __grafana_file_name_pattern) | list | length == 0
+    fail_msg: >-
+      Every entry in grafana_dashboard_providers needs a name that is unique
+      and safe as a file name, so it stays inside the dashboards provisioning
+      directory (letters, digits, and . _ - *; no slashes, spaces or "..").
+    quiet: true
+
+- name: Assert the dashboards
+  ansible.builtin.assert:
+    that:
+      - grafana_dashboards | selectattr('name', 'undefined') | list | length == 0
+      - grafana_dashboards | selectattr('content', 'undefined') | list | length == 0
+      - grafana_dashboards | selectattr('content', 'none') | list | length == 0
+      - grafana_dashboards | map(attribute='name', default='') | list | unique | length == grafana_dashboards | length
+      - grafana_dashboards | map(attribute='name', default='') | reject('match', __grafana_file_name_pattern) | list | length == 0
+    fail_msg: >-
+      Every entry in grafana_dashboards needs a name that is unique and safe
+      as a file name, and content holding the dashboard JSON (a mapping or a
+      string).
+    quiet: true

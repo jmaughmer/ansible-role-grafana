@@ -1,0 +1,11 @@
+.cache/
+*.retry
+__pycache__/
+.molecule/
+.ansible/
+# Vault secrets belong outside this repo, not beside the ciphertext they open.
+*vault-password*
+*vault_pass*
+# Python packages for running the Molecule tests on the lab's control
+# machine (see README "Testing"):
+#   pip install -r molecule/requirements.txt

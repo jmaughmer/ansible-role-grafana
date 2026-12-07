@@ -1,0 +1,20 @@
+---
+# On a host that has never been provisioned, the unit below doesn't exist yet,
+# and the systemd module hard-fails on a missing unit even in --check mode.
+# Guard the service task with an installed-binary check (stat runs even in
+# --check, so the guard stays truthful there).
+- name: Check whether Grafana is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/grafana-server
+  register: __grafana_bin
+  check_mode: false
+
+- name: Enable and start grafana-server
+  ansible.builtin.systemd:
+    name: grafana-server
+    state: "{{ grafana_service_state }}"
+    enabled: "{{ grafana_service_enabled }}"
+  when: __grafana_bin.stat.exists | default(false)
+
+- name: Flush handlers so new configuration is active
+  ansible.builtin.meta: flush_handlers

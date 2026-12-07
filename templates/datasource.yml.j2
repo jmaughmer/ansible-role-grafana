@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Provisioned by ansible-role-grafana from grafana_datasources.
+apiVersion: 1
+
+datasources:
+  - name: {{ item.name | to_json }}
+{% for key, value in (item | dictsort) if key != 'name' %}
+{% if value is mapping %}
+    {{ key }}:
+{% for subkey, subvalue in value | dictsort %}
+      {{ subkey }}: {{ subvalue | to_json }}
+{% endfor %}
+{% else %}
+    {{ key }}: {{ value | to_json }}
+{% endif %}
+{% endfor %}

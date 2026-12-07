@@ -1,0 +1,21 @@
+---
+- name: Gather service facts
+  ansible.builtin.service_facts:
+  when: grafana_firewalld_manage | bool
+
+# Port 80 joins the loop only for the Let's Encrypt standalone challenge —
+# certbot binds it itself during issuance and renewal.
+- name: Open firewalld for Grafana
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    zone: "{{ grafana_firewalld_zone }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: >-
+    {{ [grafana_http_port | int]
+       + ([80] if grafana_tls_source == 'letsencrypt' else []) }}
+  when:
+    - grafana_firewalld_manage | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service'].state == 'running'

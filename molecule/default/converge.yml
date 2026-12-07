@@ -1,0 +1,45 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    grafana_server_name: www.example.test
+    grafana_admin_password: molecule-admin-password
+    grafana_secret_key: molecule-secret-key
+    grafana_reporting_enabled: false
+    grafana_allow_sign_up: false
+    # A known section (merged over the flat knobs) and a section the role does
+    # not know (appended) — the merge must do both.
+    grafana_custom_ini:
+      log:
+        mode: console
+      users:
+        allow_org_create: false
+      auth.anonymous:
+        enabled: false
+    grafana_datasources:
+      - name: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus.example.test:9090
+        isDefault: true
+        jsonData:
+          httpMethod: POST
+    grafana_dashboard_providers:
+      - name: molecule
+    grafana_dashboards:
+      - name: molecule-overview
+        content:
+          uid: molecule-overview
+          title: Molecule Overview
+          tags:
+            - molecule
+          timezone: UTC
+          schemaVersion: 39
+          panels: []
+          time:
+            from: now-6h
+            to: now
+  tasks:
+    - name: Include the role
+      ansible.builtin.include_role:
+        name: ansible-role-grafana

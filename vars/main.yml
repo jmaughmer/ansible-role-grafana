@@ -1,0 +1,49 @@
+---
+__grafana_supported_major_versions: ["8", "9", "10"]
+
+__grafana_tls_packages: [python3-cryptography]
+__grafana_letsencrypt_packages: [certbot]
+
+# The dnf spec pins an exact release ("grafana-11.6.1"); empty installs the
+# repository's latest.
+__grafana_package: >-
+  {{ 'grafana' if grafana_version | length == 0 else 'grafana-' ~ grafana_version }}
+
+# Supplied certificates. Only the names are read here, so nothing below can
+# carry a private key.
+__grafana_ssl_certificate_names: "{{ ssl_certificates | map(attribute='name', default='') | list }}"
+# Any variable that becomes part of a file name — ssl_certificates names,
+# datasource names, dashboard provider names, dashboard names. No slashes,
+# spaces or "..".
+__grafana_file_name_pattern: '^(?!.*\.\.)[A-Za-z0-9_*][A-Za-z0-9._*-]*$'
+
+__grafana_tls_default_certificate: >-
+  {{ grafana_tls_default_certificate if grafana_tls_default_certificate | length > 0
+     else (grafana_server_name if grafana_server_name in __grafana_ssl_certificate_names
+           else __grafana_ssl_certificate_names | first | default('')) }}
+
+# Let's Encrypt. certbot names the certificate after the first domain.
+__grafana_letsencrypt_name: "{{ grafana_letsencrypt_domains | first }}"
+__grafana_letsencrypt_live_dir: "/etc/letsencrypt/live/{{ __grafana_letsencrypt_name }}"
+# Grafana reads its key as user grafana, and certbot's live files belong to
+# root — renewed certificates are copied to the stable paths, never linked.
+# The deploy hook runs on every successful issuance and renewal.
+__grafana_letsencrypt_deploy_hook: >-
+  install -m 0644 -o root -g grafana {{ __grafana_letsencrypt_live_dir }}/fullchain.pem {{ grafana_tls_cert_path }}
+  && install -m 0640 -o root -g grafana {{ __grafana_letsencrypt_live_dir }}/privkey.pem {{ grafana_tls_key_path }}
+  && systemctl restart grafana-server
+__grafana_certbot_argv: >-
+  {{ ['certbot', 'certonly', '--standalone',
+      '--non-interactive', '--agree-tos', '--no-eff-email',
+      '--email', grafana_letsencrypt_email,
+      '--server', grafana_letsencrypt_server,
+      '--cert-name', __grafana_letsencrypt_name,
+      '--domains', grafana_letsencrypt_domains | join(','),
+      '--keep-until-expiring', '--expand',
+      '--key-type', grafana_letsencrypt_key_type]
+     + (['--rsa-key-size', grafana_letsencrypt_rsa_key_size | string] if grafana_letsencrypt_key_type == 'rsa'
+        else ['--elliptic-curve', grafana_letsencrypt_elliptic_curve])
+     + (['--pre-hook', grafana_letsencrypt_pre_hook] if grafana_letsencrypt_pre_hook | length > 0 else [])
+     + (['--post-hook', grafana_letsencrypt_post_hook] if grafana_letsencrypt_post_hook | length > 0 else [])
+     + ['--deploy-hook', __grafana_letsencrypt_deploy_hook]
+     + grafana_letsencrypt_extra_args }}

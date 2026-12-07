@@ -1,0 +1,28 @@
+---
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ grafana_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Look for an existing Let's Encrypt certificate
+  ansible.builtin.stat:
+    path: "{{ __grafana_letsencrypt_live_dir }}/fullchain.pem"
+    get_checksum: false
+  register: __grafana_letsencrypt_cert
+  when: grafana_tls_source == 'letsencrypt'
+
+# Let's Encrypt: Grafana needs a certificate to start, and must be running to
+# get one, so the first run starts on a self-signed certificate. letsencrypt.yml
+# swaps it for the real one once certbot has it.
+- name: Create the self-signed certificates
+  ansible.builtin.import_tasks: tls_selfsigned.yml
+  when: >-
+    grafana_tls_source == 'selfsigned' or
+    (grafana_tls_source == 'letsencrypt' and not __grafana_letsencrypt_cert.stat.exists)
+
+- name: Install the supplied certificates
+  ansible.builtin.import_tasks: tls_provided.yml
+  when: grafana_tls_source == 'provided'

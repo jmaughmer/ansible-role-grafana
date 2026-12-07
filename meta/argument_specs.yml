@@ -1,0 +1,434 @@
+---
+# Role entrypoint argument specification, mirroring defaults/main.yml.
+# Validated by ansible-core natively (and shown by `ansible-doc -t role
+# ansible-role-grafana`); keep in sync with defaults/main.yml and
+# tasks/assert.yml, which keeps the semantic checks argument specs can't
+# express (name-safety patterns, cross-references between provisioning
+# entries and certificates). Defaults are declared here only where they are
+# literals; computed defaults (facts- or other-variable-derived) are described
+# instead, since defaults/main.yml always supplies them.
+argument_specs:
+  main:
+    short_description: Install and configure Grafana on RHEL 8/9/10.
+    description:
+      - Installs Grafana from the official Grafana RPM repository, configures
+        TLS (self-signed, provided, or Let's Encrypt through certbot's
+        standalone challenge), writes /etc/grafana/grafana.ini, and optionally
+        provisions datasources, dashboard providers and dashboards, with
+        firewalld and SELinux boolean support.
+    options:
+      # ---------------------------------------------------------------------
+      # Packages and service
+      # ---------------------------------------------------------------------
+      grafana_version:
+        description:
+          - Pin an exact release from the repository, like "11.6.1". Empty
+            installs the repository's latest.
+        type: str
+        default: ""
+      grafana_extra_packages:
+        description:
+          - Additional packages installed alongside Grafana.
+        type: list
+        elements: str
+        default: []
+      grafana_service_enabled:
+        description:
+          - Whether the grafana-server service starts at boot.
+        type: bool
+        default: true
+      grafana_service_state:
+        description:
+          - Desired grafana-server service state. Handlers only act while this
+            is C(started).
+        type: str
+        choices: [started, stopped, reloaded, restarted]
+        default: started
+      # ---------------------------------------------------------------------
+      # Repository
+      # ---------------------------------------------------------------------
+      grafana_repo_baseurl:
+        description:
+          - baseurl of the Grafana RPM repository.
+        type: str
+        default: https://rpm.grafana.com
+      grafana_repo_gpgkey:
+        description:
+          - GPG key for the Grafana RPM repository.
+        type: str
+        default: https://rpm.grafana.com/gpg.key
+      # ---------------------------------------------------------------------
+      # Server
+      # ---------------------------------------------------------------------
+      grafana_server_name:
+        description:
+          - Name certificates are built around, and the default Let's Encrypt
+            domain. Defaults to the host's FQDN.
+        type: str
+      grafana_http_addr:
+        description:
+          - Address Grafana binds. Empty binds every interface.
+        type: str
+        default: ""
+      grafana_http_port:
+        description:
+          - TCP port Grafana serves (TLS for every certificate source).
+        type: int
+        default: 3000
+      grafana_root_url:
+        description:
+          - Public root_url (scheme, host and optional path prefix). Empty
+            lets Grafana derive it from the request.
+        type: str
+        default: ""
+      grafana_admin_user:
+        description:
+          - Grafana's default admin user name.
+        type: str
+        default: admin
+      grafana_admin_password:
+        description:
+          - Admin password written into grafana.ini. Empty omits the line and
+            Grafana's packaged default (admin) applies.
+        type: str
+        default: ""
+      grafana_secret_key:
+        description:
+          - Used for session signing and rendering. Empty lets Grafana
+            generate one at every start, which invalidates sessions on
+            restart.
+        type: str
+        default: ""
+      grafana_reporting_enabled:
+        description:
+          - Usage-reporting ([analytics] reporting_enabled).
+        type: bool
+        default: true
+      grafana_allow_sign_up:
+        description:
+          - Whether new users can sign up ([users] allow_sign_up).
+        type: bool
+        default: true
+      grafana_custom_ini:
+        description:
+          - Deep-merged over the rendered grafana.ini — values in a known
+            section replace the flat knobs, and unknown sections are appended.
+            Sections are mappings of scalars or lists; they do not nest.
+        type: dict
+        default: {}
+      # ---------------------------------------------------------------------
+      # TLS
+      # ---------------------------------------------------------------------
+      grafana_tls_source:
+        description:
+          - Where certificates come from — selfsigned (the role creates a
+            private CA and server certificate), provided (you supply them in
+            ssl_certificates) or letsencrypt (certbot standalone).
+        type: str
+        choices: [selfsigned, provided, letsencrypt]
+        default: selfsigned
+      grafana_tls_dir:
+        description:
+          - Directory holding the certificate material.
+        type: str
+        default: /etc/pki/grafana
+      grafana_tls_cert_path:
+        description:
+          - Certificate Grafana serves. Defaults to
+            C(<grafana_tls_dir>/server.crt); with the provided and
+            letsencrypt sources the real file sits there (the letsencrypt
+            source copies, it does not link).
+        type: str
+      grafana_tls_key_path:
+        description:
+          - Key Grafana serves. Defaults to C(<grafana_tls_dir>/server.key);
+            group-readable by grafana (0640), because Grafana reads it as the
+            grafana user.
+        type: str
+      grafana_tls_ca_path:
+        description:
+          - CA certificate of the self-signed CA. Defaults to
+            C(<grafana_tls_dir>/ca.crt).
+        type: str
+      ssl_certificates:
+        description:
+          - Supplied certificates and keys, for grafana_tls_source "provided".
+            Each entry is written to C(<grafana_tls_dir>/<name>.crt) and
+            C(<name>.key); keep the keys in Ansible Vault, unencrypted and
+            without a passphrase. Append intermediates to certificate.content.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description:
+              - Unique name, also the file name — must be safe as a file name
+                (asserted).
+            type: str
+            required: true
+          certificate:
+            description:
+              - PEM certificate; append any intermediates after the server
+                certificate.
+            type: dict
+            required: true
+            options:
+              content:
+                description:
+                  - PEM certificate content.
+                type: str
+                required: true
+          key:
+            description:
+              - PEM private key (unencrypted — Grafana can't prompt for a
+                passphrase).
+            type: dict
+            required: true
+            options:
+              content:
+                description:
+                  - PEM private key content; keep it in Ansible Vault.
+                type: str
+                required: true
+      grafana_tls_default_certificate:
+        description:
+          - ssl_certificates entry Grafana serves. Empty (default) picks the
+            entry named grafana_server_name, else the first entry.
+        type: str
+        default: ""
+      grafana_letsencrypt_terms_agreed:
+        description:
+          - Accept the CA's subscriber agreement (required for
+            grafana_tls_source "letsencrypt"). Read it first.
+        type: bool
+        default: false
+      grafana_letsencrypt_email:
+        description:
+          - Contact email for the ACME account (required for letsencrypt).
+        type: str
+        default: ""
+      grafana_letsencrypt_domains:
+        description:
+          - Names on the certificate, each reachable on port 80 during the
+            standalone challenge. Defaults to grafana_server_name.
+        type: list
+        elements: str
+      grafana_letsencrypt_server:
+        description:
+          - ACME directory URL. Point at the staging directory while trying
+            things out.
+        type: str
+        default: https://acme-v02.api.letsencrypt.org/directory
+      grafana_letsencrypt_key_type:
+        description:
+          - Key type for the ACME account certificate.
+        type: str
+        choices: [rsa, ecdsa]
+        default: rsa
+      grafana_letsencrypt_rsa_key_size:
+        description:
+          - RSA key size (grafana_letsencrypt_key_type "rsa").
+        type: int
+        default: 3072
+      grafana_letsencrypt_elliptic_curve:
+        description:
+          - Elliptic curve (grafana_letsencrypt_key_type "ecdsa").
+        type: str
+        default: secp384r1
+      grafana_letsencrypt_pre_hook:
+        description:
+          - Command certbot runs before every issuance and renewal (the
+            standalone challenge binds port 80 itself). Empty disables.
+        type: str
+        default: systemctl stop grafana-server
+      grafana_letsencrypt_post_hook:
+        description:
+          - Command certbot runs after a successful issuance or renewal.
+            Empty disables.
+        type: str
+        default: systemctl start grafana-server
+      grafana_letsencrypt_extra_args:
+        description:
+          - Extra arguments for certbot certonly.
+        type: list
+        elements: str
+        default: []
+      grafana_epel_manage:
+        description:
+          - Install epel-release (certbot's home). Set false only if EPEL or a
+            mirror of it is already configured.
+        type: bool
+        default: true
+      grafana_tls_selfsigned_common_name:
+        description:
+          - CommonName of the self-signed server certificate. Defaults to
+            grafana_server_name.
+        type: str
+      grafana_tls_selfsigned_subject_alt_names:
+        description:
+          - SAN entries of the self-signed server certificate. Defaults to DNS
+            entries for grafana_server_name, the short hostname, localhost,
+            and 127.0.0.1.
+        type: list
+        elements: str
+      grafana_tls_selfsigned_key_type:
+        description:
+          - Key type for the self-signed CA and server keys.
+        type: str
+        default: RSA
+      grafana_tls_selfsigned_key_size:
+        description:
+          - Key size (RSA keys).
+        type: int
+        default: 3072
+      grafana_tls_selfsigned_digest:
+        description:
+          - Digest for the self-signed CA and server certificates.
+        type: str
+        default: sha256
+      grafana_tls_selfsigned_ca_days:
+        description:
+          - Validity of the self-signed CA certificate, days.
+        type: int
+        default: 3650
+      grafana_tls_selfsigned_days:
+        description:
+          - Validity of the self-signed server certificate, days.
+        type: int
+        default: 825
+      grafana_tls_selfsigned_renew_days:
+        description:
+          - Renew the self-signed server certificate within this many days of
+            expiry (or when its SANs no longer cover the desired names).
+        type: int
+        default: 30
+      # ---------------------------------------------------------------------
+      # Provisioning
+      # ---------------------------------------------------------------------
+      grafana_provisioning_dir:
+        description:
+          - Directory Grafana reads provisioning files from ([paths]
+            provisioning).
+        type: str
+        default: /etc/grafana/provisioning
+      grafana_datasources:
+        description:
+          - Datasources to provision. Each entry's name becomes
+            C(<grafana_provisioning_dir>/datasources/<name>.yml); every other
+            field is a Grafana datasource field (type, access, url,
+            jsonData, secureJsonData, ...), so the entries are not key-checked
+            here — tasks/assert.yml checks the name. Removing an entry keeps
+            its file.
+        type: list
+        elements: raw
+        default: []
+      grafana_dashboard_providers:
+        description:
+          - Dashboard providers to provision. Each entry becomes
+            C(<grafana_provisioning_dir>/dashboards/<name>.yml>, a file
+            provider for the dashboards below; optional fields override the
+            defaults (folder = the entry's name, options.path =
+            grafana_dashboard_dir).
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description:
+              - Unique provider name; also the file name — must be safe as a
+                file name (asserted).
+            type: str
+            required: true
+          folder:
+            description:
+              - Folder the dashboards land in. Defaults to the provider name.
+            type: str
+          folderUid:
+            description:
+              - Folder UID the dashboards land in (alternative to folder).
+            type: str
+          orgId:
+            description:
+              - Organization the provider belongs to.
+            type: int
+          type:
+            description:
+              - Provider type. Defaults to C(file).
+            type: str
+          disableDeletion:
+            description:
+              - Whether Grafana UI deletions stick. Defaults to false.
+            type: bool
+          editable:
+            description:
+              - Whether provisioned dashboards can be edited in the UI at
+                all.
+            type: bool
+          updateIntervalSeconds:
+            description:
+              - How often Grafana re-reads the provider. Defaults to 30.
+            type: int
+          allowUiUpdates:
+            description:
+              - Whether UI edits to provisioned dashboards persist until the
+                next provisioning sync. Defaults to true.
+            type: bool
+          options:
+            description:
+              - Provider options; options.path defaults to
+                grafana_dashboard_dir.
+            type: dict
+      grafana_dashboard_dir:
+        description:
+          - Directory the dashboard JSON files below are written to; the
+            default provider scans it.
+        type: str
+        default: /var/lib/grafana/dashboards
+      grafana_dashboards:
+        description:
+          - Dashboards to provision. Each entry's name becomes
+            C(<grafana_dashboard_dir>/<name>.json). Removing an entry keeps
+            its file.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description:
+              - Unique dashboard name; also the file name — must be safe as a
+                file name (asserted).
+            type: str
+            required: true
+          content:
+            description:
+              - Dashboard JSON — a mapping (rendered as JSON) or a raw string.
+            type: raw
+            required: true
+      # ---------------------------------------------------------------------
+      # Firewall
+      # ---------------------------------------------------------------------
+      grafana_firewalld_manage:
+        description:
+          - Open the listener port (and port 80 for the Let's Encrypt
+            standalone challenge) in firewalld, when firewalld runs.
+        type: bool
+        default: true
+      grafana_firewalld_zone:
+        description:
+          - firewalld zone to open the ports in.
+        type: str
+        default: public
+      # ---------------------------------------------------------------------
+      # SELinux
+      # ---------------------------------------------------------------------
+      grafana_selinux_manage:
+        description:
+          - Manage extra SELinux booleans for Grafana (the RPM ships the
+            policy itself).
+        type: bool
+        default: true
+      grafana_selinux_booleans:
+        description:
+          - SELinux booleans to set persistently, as name-to-value pairs.
+        type: dict
+        default: {}

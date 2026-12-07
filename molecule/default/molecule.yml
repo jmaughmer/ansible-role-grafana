@@ -1,0 +1,70 @@
+---
+# Tests run on the Proxmox test lab: a real KVM VM cloned from the lab fleet
+# onto the isolated labnet network — SELinux enforcing, the paths containers
+# could never exercise. One EL9 box covers the role's install, TLS,
+# configuration and provisioning paths; the Grafana repository serves the same
+# RPMs on every supported release, so the EL matrix needs no second box here.
+# The driver connects as a sudo user, so the provisioner's inventory group_vars
+# set ansible_become and every task of the repo's own playbooks runs privileged
+# through it.
+#
+# All Proxmox connection details live in the driver's secrets file on the
+# control machine, not here. The default VMID is the repo's home band (9340),
+# via LAB_VMID_0 so the lab's `mlab` runner can claim a free band per run and
+# allow parallel runs of this repo; a plain molecule test uses the pinned band.
+#
+# Run on the lab's molecule control machine:
+#   /root/labnet/mlab test -s default              # parallel-safe, recommended
+#   molecule test                                  # pinned band
+#
+# LAB_TEMPLATE picks the fleet template (default template-alma9).
+role_name_check: 1
+
+dependency:
+  name: galaxy
+  enabled: false        # collections preinstalled on the control machine
+prerun: false
+
+driver:
+  name: molecule-proxmox
+  options:
+    proxmox_secrets: ${LAB_PROXMOX_SECRETS:-/root/.config/molecule/proxmox-secrets.yml}
+    node: ${LAB_NODE:-galactica}
+    validate_certs: true    # galactica serves a valid Let's Encrypt cert (ACME) on its FQDN
+    ssh_user: ${LAB_SSH_USER:-labadmin}
+    ssh_identity_file: ${LAB_SSH_KEY:-/root/.ssh/id_ed25519}
+    full: ${LAB_FULL:-true}
+    storage: ${LAB_STORAGE:-galactica-fast}
+    pool: ${LAB_POOL:-testlab}
+    timeout: ${LAB_TIMEOUT:-300}
+
+platforms:
+  - name: grafana-default-el9
+    template_name: ${LAB_TEMPLATE:-template-alma9}
+    newid: ${LAB_VMID_0:-9340}
+
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/..:/root/.ansible/roles"
+  inventory:
+    group_vars:
+      all:
+        # The driver's SSH lands as a sudo user (unlike a container's root);
+        # make every task of the repo's own playbooks become-root.
+        ansible_become: true
+
+verifier:
+  name: ansible
+
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - check
+    - verify
+    - destroy

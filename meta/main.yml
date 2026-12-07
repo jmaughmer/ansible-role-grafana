@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: grafana
+  namespace: jmaughmer
+  author: Justin Maughmer
+  description: >-
+    Install and configure Grafana from the official Grafana RPM repository on
+    RHEL 8, 9 and 10, with TLS (self-signed, provided or Let's Encrypt),
+    datasources and dashboard provisioning, and firewalld integration
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions: ["8", "9", "10"]
+  galaxy_tags: [grafana, monitoring, dashboard, tls, letsencrypt, provisioning]
+dependencies: []

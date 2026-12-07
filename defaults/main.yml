@@ -1,0 +1,156 @@
+---
+# ---------------------------------------------------------------------------
+# Packages and service
+# ---------------------------------------------------------------------------
+# Grafana comes from the official Grafana RPM repository (rpm.grafana.com),
+# not AppStream.
+grafana_version: ""
+grafana_extra_packages: []
+grafana_service_enabled: true
+grafana_service_state: started
+
+# ---------------------------------------------------------------------------
+# Repository
+# ---------------------------------------------------------------------------
+grafana_repo_baseurl: https://rpm.grafana.com
+grafana_repo_gpgkey: https://rpm.grafana.com/gpg.key
+
+# ---------------------------------------------------------------------------
+# Server
+# ---------------------------------------------------------------------------
+# The name certificates are built around, and the default Let's Encrypt domain.
+grafana_server_name: "{{ ansible_facts['fqdn'] }}"
+# Grafana serves TLS on grafana_http_port for every certificate source (the
+# role always writes cert_file/cert_key into grafana.ini). Empty http_addr:
+# Grafana binds every interface.
+grafana_http_addr: ""
+grafana_http_port: 3000
+# Public root_url (scheme, host and optional path prefix). Empty: Grafana
+# derives it from the request, which is fine behind one stable name.
+grafana_root_url: ""
+grafana_admin_user: admin
+# Empty: the line is omitted and Grafana's packaged default (admin) applies;
+# the first login then asks you to change it.
+grafana_admin_password: ""
+# Empty: Grafana generates one at every start, which invalidates sessions on
+# restart. Set it (keep it in Ansible Vault) for a stable install.
+grafana_secret_key: ""
+grafana_reporting_enabled: true
+grafana_allow_sign_up: true
+# Deep-merged over the rendered grafana.ini: values in a known section replace
+# the flat knobs, and sections the role does not know are appended. Sections
+# are mappings of scalars or lists; they do not nest.
+grafana_custom_ini: {}
+
+# ---------------------------------------------------------------------------
+# TLS
+# ---------------------------------------------------------------------------
+# selfsigned: the role creates a private CA and a server certificate.
+# provided: you supply certificates and keys in ssl_certificates.
+# letsencrypt: certbot gets and renews a certificate with the standalone
+# challenge (needs EPEL, public DNS and port 80 reachable from the internet).
+grafana_tls_source: selfsigned
+grafana_tls_dir: /etc/pki/grafana
+# What Grafana serves, for every source. Grafana runs as user grafana, so the
+# key is group-readable by grafana (0640) rather than root-only.
+grafana_tls_cert_path: "{{ grafana_tls_dir }}/server.crt"
+grafana_tls_key_path: "{{ grafana_tls_dir }}/server.key"
+grafana_tls_ca_path: "{{ grafana_tls_dir }}/ca.crt"
+
+# provided: each entry is written to <grafana_tls_dir>/<name>.crt and
+# <name>.key (the key root:grafana 0640). Put any intermediate certificates in
+# certificate.content, after the server certificate. Keep the keys in Ansible
+# Vault, and without a passphrase, because Grafana can't prompt for one.
+# - name: "{{ ansible_facts['fqdn'] }}"
+#   certificate:
+#     content: |
+#       -----BEGIN CERTIFICATE-----
+#       ...
+#       -----END CERTIFICATE-----
+#   key:
+#     content: !vault |
+#       $ANSIBLE_VAULT;1.1;AES256
+#       ...
+ssl_certificates: []
+# Entry Grafana serves. Empty: the entry named grafana_server_name, else the
+# first entry.
+grafana_tls_default_certificate: ""
+
+# letsencrypt: true accepts the CA's subscriber agreement. Read it first.
+grafana_letsencrypt_terms_agreed: false
+grafana_letsencrypt_email: ""
+# One certificate covers all of these, and each name must reach this host on
+# port 80. The first names the certificate.
+grafana_letsencrypt_domains: "{{ [grafana_server_name] }}"
+# Staging, for trying things out: https://acme-staging-v02.api.letsencrypt.org/directory
+grafana_letsencrypt_server: https://acme-v02.api.letsencrypt.org/directory
+# rsa or ecdsa.
+grafana_letsencrypt_key_type: rsa
+grafana_letsencrypt_rsa_key_size: 3072
+grafana_letsencrypt_elliptic_curve: secp384r1
+# certbot --standalone binds port 80 itself around every issuance and renewal;
+# Grafana owns its own port, so the hooks are only needed when something else
+# (such as Grafana on port 80) would hold port 80. Empty disables a hook.
+grafana_letsencrypt_pre_hook: systemctl stop grafana-server
+grafana_letsencrypt_post_hook: systemctl start grafana-server
+# Extra arguments for certbot certonly.
+grafana_letsencrypt_extra_args: []
+# certbot comes from EPEL. Set to false only if EPEL (or a mirror of it) is
+# already configured.
+grafana_epel_manage: true
+
+grafana_tls_selfsigned_common_name: "{{ grafana_server_name }}"
+grafana_tls_selfsigned_subject_alt_names: >-
+  {{ (['DNS:' ~ grafana_server_name, 'DNS:' ~ ansible_facts['hostname'],
+       'DNS:localhost', 'IP:127.0.0.1'] | unique) }}
+grafana_tls_selfsigned_key_type: RSA
+grafana_tls_selfsigned_key_size: 3072
+grafana_tls_selfsigned_digest: sha256
+grafana_tls_selfsigned_ca_days: 3650
+grafana_tls_selfsigned_days: 825
+grafana_tls_selfsigned_renew_days: 30
+
+# ---------------------------------------------------------------------------
+# Provisioning
+# ---------------------------------------------------------------------------
+grafana_provisioning_dir: /etc/grafana/provisioning
+# Each entry becomes <grafana_provisioning_dir>/datasources/<name>.yml: the
+# entry's name plus any Grafana datasource field (type, access, url, jsonData,
+# secureJsonData, ...). Removing an entry keeps its file.
+# - name: prometheus
+#   type: prometheus
+#   access: proxy
+#   url: http://prometheus.example.com:9090
+#   isDefault: true
+grafana_datasources: []
+# Each entry becomes <grafana_provisioning_dir>/dashboards/<name>.yml, a file
+# provider for the dashboards below. Optional fields override the defaults
+# (folder = the entry's name, options.path = grafana_dashboard_dir, type file,
+# updateIntervalSeconds 30, allowUiUpdates true).
+# - name: my-dashboards
+grafana_dashboard_providers: []
+# Where the dashboard JSON files below are written.
+grafana_dashboard_dir: /var/lib/grafana/dashboards
+# Each entry becomes <grafana_dashboard_dir>/<name>.json. content is the
+# dashboard JSON: a mapping (rendered as JSON) or a raw string. Removing an
+# entry keeps its file.
+# - name: my-overview
+#   content:
+#     uid: my-overview
+#     title: My overview
+#     panels: []
+grafana_dashboards: []
+
+# ---------------------------------------------------------------------------
+# Firewall
+# ---------------------------------------------------------------------------
+grafana_firewalld_manage: true
+grafana_firewalld_zone: public
+
+# ---------------------------------------------------------------------------
+# SELinux
+# ---------------------------------------------------------------------------
+# The Grafana RPM ships its own SELinux policy; these are extra booleans on
+# top of it, as name-to-value pairs — e.g. { container_connect_any: true }.
+grafana_selinux_manage: true
+grafana_selinux_booleans: {}

@@ -1,0 +1,46 @@
+---
+# Runs once Grafana is up with the firewall open. A certificate that isn't due
+# for renewal is left alone, without contacting the CA. If this fails, Grafana
+# stays on the certificate it has.
+#
+# The deploy hook is inline, not a script in renewal-hooks/deploy: it copies
+# the renewed files to the stable paths (Grafana reads its key as the grafana
+# user, and certbot's live files belong to root) and restarts the service.
+- name: Request the Let's Encrypt certificate
+  ansible.builtin.command:
+    argv: "{{ __grafana_certbot_argv }}"
+  register: __grafana_certbot
+  changed_when: "'no action taken' not in (__grafana_certbot.stdout ~ __grafana_certbot.stderr)"
+
+# Copy, not link: /etc/letsencrypt is certbot's, its files belong to root, and
+# Grafana must be able to read the key as the grafana user.
+- name: Copy the Let's Encrypt certificate
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: grafana
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "{{ __grafana_letsencrypt_live_dir }}/fullchain.pem", dest: "{{ grafana_tls_cert_path }}", mode: "0644" }
+    - { src: "{{ __grafana_letsencrypt_live_dir }}/privkey.pem", dest: "{{ grafana_tls_key_path }}", mode: "0640" }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart grafana
+
+# certbot creates these directories under etc_t, not the context Grafana's
+# policy wants.
+- name: Restore file contexts on the Let's Encrypt files
+  ansible.builtin.command: restorecon -R -v /etc/letsencrypt
+  register: __grafana_letsencrypt_restorecon
+  changed_when: __grafana_letsencrypt_restorecon.stdout | length > 0
+  when:
+    - grafana_selinux_manage | bool
+    - ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+
+- name: Enable certificate renewal
+  ansible.builtin.systemd:
+    name: certbot-renew.timer
+    state: started
+    enabled: true

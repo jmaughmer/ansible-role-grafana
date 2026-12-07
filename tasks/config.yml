@@ -1,0 +1,18 @@
+---
+- name: Check whether Grafana is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/grafana-server
+  register: __grafana_bin
+  check_mode: false
+
+# The packaged grafana.ini is a noreplace config file; the template replaces
+# it outright, and package updates then leave the rendered file alone.
+- name: Write the Grafana configuration
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  when: __grafana_bin.stat.exists | default(false)
+  notify: Restart grafana

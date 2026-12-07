@@ -1,0 +1,35 @@
+---
+# Only certbot needs EPEL; everything else comes from AppStream or the Grafana
+# repository. epel-release is a signed package everywhere: RHEL ships it in
+# extras (enable that repo first), CentOS Stream and clones ship it in their
+# main repos. A bare URL has no repo to resolve a gpgkey from, so it could
+# only be installed with disable_gpg_check — never do that here.
+- name: Install epel-release
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  when:
+    - grafana_tls_source == 'letsencrypt'
+    - grafana_epel_manage | bool
+
+- name: Import the Grafana GPG key
+  ansible.builtin.rpm_key:
+    key: "{{ grafana_repo_gpgkey }}"
+    state: present
+
+- name: Configure the Grafana repository
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: Grafana official RPM repository
+    file: grafana
+    baseurl: "{{ grafana_repo_baseurl }}"
+    gpgcheck: true
+    repo_gpgcheck: true
+    gpgkey: "{{ grafana_repo_gpgkey }}"
+
+- name: Install Grafana packages
+  ansible.builtin.dnf:
+    name: >-
+      {{ [__grafana_package] + grafana_extra_packages + __grafana_tls_packages
+         + (__grafana_letsencrypt_packages if grafana_tls_source == 'letsencrypt' else []) }}
+    state: present

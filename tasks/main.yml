@@ -1,0 +1,51 @@
+---
+- name: Validate role variables
+  ansible.builtin.import_tasks: assert.yml
+  tags:
+    - grafana
+    - grafana_assert
+    - grafana_install
+    - grafana_tls
+    - grafana_letsencrypt
+    - grafana_config
+    - grafana_provisioning
+    - grafana_firewall
+    - grafana_selinux
+    - grafana_service
+
+- name: Install Grafana
+  ansible.builtin.import_tasks: install.yml
+  tags: [grafana, grafana_install]
+
+- name: Configure TLS certificates
+  ansible.builtin.import_tasks: tls.yml
+  tags: [grafana, grafana_tls]
+
+- name: Write the Grafana configuration
+  ansible.builtin.import_tasks: config.yml
+  tags: [grafana, grafana_config]
+
+- name: Provision datasources and dashboards
+  ansible.builtin.import_tasks: provisioning.yml
+  tags: [grafana, grafana_provisioning]
+
+- name: Configure SELinux booleans
+  ansible.builtin.import_tasks: selinux.yml
+  tags: [grafana, grafana_selinux]
+
+- name: Configure the firewall
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [grafana, grafana_firewall]
+
+- name: Manage services
+  ansible.builtin.import_tasks: service.yml
+  tags: [grafana, grafana_service]
+
+- name: Request the Let's Encrypt certificate
+  ansible.builtin.import_tasks: letsencrypt.yml
+  when: grafana_tls_source == 'letsencrypt'
+  tags: [grafana, grafana_tls, grafana_letsencrypt]
+
+- name: Start using the new certificate
+  ansible.builtin.meta: flush_handlers
+  tags: [grafana, grafana_tls, grafana_letsencrypt]
