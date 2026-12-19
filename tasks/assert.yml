@@ -35,9 +35,12 @@
 
 - name: Assert the custom ini sections
   ansible.builtin.assert:
+    # One condition, not two: Ansible templates every list item, so a separate
+    # "is mapping" item would still evaluate .values() on a scalar and fail the
+    # task with a raw Jinja error instead of this fail_msg. Jinja's "and"
+    # short-circuits, so the second operand never sees a non-mapping.
     that:
-      - item.value is mapping
-      - item.value.values() | select('mapping') | list | length == 0
+      - item.value is mapping and (item.value.values() | select('mapping') | list | length == 0)
     fail_msg: >-
       Every grafana_custom_ini section must be a mapping of scalars or lists
       (section "{{ item.key }}") — ini sections do not nest.

@@ -14,7 +14,7 @@ Features:
 ## Requirements
 
 - Ansible core 2.15 or newer. RHEL 8 targets need ansible-core 2.16 or older on the controller, because 2.17+ no longer supports EL8's Python 3.6.
-- Collections from `requirements.yml`: `ansible.posix`, `community.general` and `community.crypto`.
+- Collections from `requirements.yml`: `ansible.posix` and `community.crypto`.
 - Grafana comes from the official Grafana RPM repository, not AppStream; certbot (Let's Encrypt only) comes from EPEL. The role only installs `epel-release` with `grafana_tls_source: letsencrypt`: on RHEL that ships in `extras` (enable that repo first), on the other RHEL-compatible distributions it ships in the main repos. Set `grafana_epel_manage: false` if you already have EPEL or a mirror of it.
 
 ## Quick start

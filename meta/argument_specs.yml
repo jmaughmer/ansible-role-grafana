@@ -40,9 +40,10 @@ argument_specs:
       grafana_service_state:
         description:
           - Desired grafana-server service state. Handlers only act while this
-            is C(started).
+            is C(started). There is no C(reloaded) choice — grafana-server.service
+            ships without ExecReload, so systemd refuses a reload job.
         type: str
-        choices: [started, stopped, reloaded, restarted]
+        choices: [started, stopped, restarted]
         default: started
       # ---------------------------------------------------------------------
       # Repository
