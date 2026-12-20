@@ -39,7 +39,7 @@ grafana_reporting_enabled: true
 grafana_allow_sign_up: true
 # Deep-merged over the rendered grafana.ini: values in a known section replace
 # the flat knobs, and sections the role does not know are appended. Sections
-# are mappings of scalars or lists; they do not nest.
+# are mappings of scalars or flat lists of scalars; they do not nest.
 grafana_custom_ini: {}
 
 # ---------------------------------------------------------------------------

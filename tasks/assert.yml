@@ -35,15 +35,26 @@
 
 - name: Assert the custom ini sections
   ansible.builtin.assert:
-    # One condition, not two: Ansible templates every list item, so a separate
-    # "is mapping" item would still evaluate .values() on a scalar and fail the
-    # task with a raw Jinja error instead of this fail_msg. Jinja's "and"
-    # short-circuits, so the second operand never sees a non-mapping.
+    # One short-circuiting condition, not several that-items: Ansible templates
+    # every list item, so a separate "is mapping" item would still evaluate
+    # .values() on a scalar section and fail with a raw Jinja error instead of
+    # this fail_msg. The map('select'/'reject', ...) chains check the items of
+    # each list value, so nested mappings or lists are rejected too — the ini
+    # template can only render scalars and flat lists of scalars.
     that:
-      - item.value is mapping and (item.value.values() | select('mapping') | list | length == 0)
+      - >-
+        item.value is mapping and (
+          item.value.values() | select('mapping') | list | length == 0
+          and item.value.values() | reject('string') | select('sequence')
+              | map('select', 'mapping') | map('list') | map('length')
+              | select('gt', 0) | list | length == 0
+          and item.value.values() | reject('string') | select('sequence')
+              | map('reject', 'string') | map('select', 'sequence') | map('list')
+              | map('length') | select('gt', 0) | list | length == 0
+        )
     fail_msg: >-
-      Every grafana_custom_ini section must be a mapping of scalars or lists
-      (section "{{ item.key }}") — ini sections do not nest.
+      Every grafana_custom_ini section must be a mapping of scalars or flat
+      lists of scalars (section "{{ item.key }}") — ini values do not nest.
     quiet: true
   loop: "{{ grafana_custom_ini | dict2items }}"
   loop_control:

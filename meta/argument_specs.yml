@@ -114,7 +114,8 @@ argument_specs:
         description:
           - Deep-merged over the rendered grafana.ini — values in a known
             section replace the flat knobs, and unknown sections are appended.
-            Sections are mappings of scalars or lists; they do not nest.
+            Sections are mappings of scalars or flat lists of scalars; they do
+            not nest.
         type: dict
         default: {}
       # ---------------------------------------------------------------------

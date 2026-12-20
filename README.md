@@ -111,7 +111,7 @@ The role renders `/etc/grafana/grafana.ini` (root:grafana 0640; the packaged fil
 | Usage reporting | `grafana_reporting_enabled` | true |
 | Sign-up | `grafana_allow_sign_up` | true |
 
-Everything else goes in `grafana_custom_ini`, deep-merged over the rendered file: values in a known section replace the flat knobs, and sections the role doesn't know are appended. Sections are mappings of scalars or lists; they don't nest.
+Everything else goes in `grafana_custom_ini`, deep-merged over the rendered file: values in a known section replace the flat knobs, and sections the role doesn't know are appended. Sections are mappings of scalars or flat lists of scalars; they don't nest.
 
 ```yaml
 grafana_custom_ini:
